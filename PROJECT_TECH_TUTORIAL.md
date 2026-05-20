@@ -1,4 +1,4 @@
-# 飞书差评消息自动分发项目技术教程
+# 飞书告警消息自动分发项目技术教程
 
 这份文档是给“第一次接触这个项目的人”看的。你不需要先懂 Node.js、飞书开放平台、多维表格 API，也可以按这份教程理解这个项目为什么这么做、每个文件负责什么、日常应该怎么维护。
 
@@ -14,7 +14,7 @@ https://open.feishu.cn/open-apis/bot/v2/hook/xxxx
 
 所以本项目采用了一个绕开的方案：
 
-1. 外部系统继续把差评消息发到飞书群自定义机器人。
+1. 外部系统继续把告警消息发到飞书群自定义机器人。
 2. 飞书群里出现一条自定义机器人消息。
 3. 本项目用自建应用机器人定时读取这个群的最新消息。
 4. 程序识别出哪条消息是自定义机器人发的。
@@ -34,7 +34,7 @@ https://open.feishu.cn/open-apis/bot/v2/hook/xxxx
 
 | 名称 | 来自哪里 | 作用 |
 |---|---|---|
-| 群自定义机器人 | 飞书群里添加的自定义机器人 | 接收外部系统 webhook，把差评消息发到群里 |
+| 群自定义机器人 | 飞书群里添加的自定义机器人 | 接收外部系统 webhook，把告警消息发到群里 |
 | 自建应用机器人 | 飞书开放平台自建应用 | 读取群消息、读取多维表格、私聊发送给客服 |
 
 群自定义机器人只负责“收外部系统消息并发到群里”。
@@ -104,8 +104,8 @@ src/poll-and-forward.js
 2. 只筛选群自定义机器人发出的消息。
 3. 从消息内容里解析客服名称。
 4. 从 `rules.json` 找到接收人。
-5. 根据 `message-template.json` 生成私聊话术。
-6. 把消息发给对应客服。
+5. 直接把群里机器人消息原文作为私聊内容。
+6. 把原文发给对应客服。
 
 它不负责修改多维表格。
 
@@ -141,15 +141,14 @@ Feishu message poll
 
 ## 5. 数据流完整过程
 
-假设群里出现这样一条差评消息：
+假设群里出现这样一条告警消息：
 
 ```text
-差评
-图拉斯旗舰店:图小静
-2026-05-19 22:48:11
-5
-消费者自主评价
-消息来自千牛自动化平台。 https://ability.taobao.com/
+【告警提醒】
+告警时间：2026-05-20 19:46:26
+买家最新订单：
+客服账号：静静
+查看告警聊天详情：https://example.com/alert-detail?shortCode=example
 ```
 
 程序会做这些事情：
@@ -159,28 +158,22 @@ Feishu message poll
 程序找到这一行：
 
 ```text
-图拉斯旗舰店:图小静
+客服账号：静静
 ```
 
-冒号前面是：
+冒号后面是客服账号：
 
 ```text
-图拉斯旗舰店
-```
-
-冒号后面是：
-
-```text
-图小静
+静静
 ```
 
 所以客服名称就是：
 
 ```text
-图小静
+静静
 ```
 
-中文冒号也支持：
+历史旧格式也保留兼容，例如：
 
 ```text
 图拉斯旗舰店：图小静
@@ -202,35 +195,23 @@ Feishu message poll
 }
 ```
 
-程序发现 `图小静` 对应的人是 `张三`。
+程序发现 `静静` 对应的人是 `张三`。
 
-### 第三步：套用话术模板
+### 第三步：原话转发
 
-程序读取 `message-template.json`，比如：
+现在程序不再套用话术模板，发出去的内容就是群里机器人消息原文。
 
-```json
-{
-  "lines": [
-    "有新的差评需要处理",
-    "",
-    "客服：{{service_name}}",
-    "店铺：{{store_name}}",
-    "评分：{{rating}}",
-    "请尽快跟进。"
-  ]
-}
-```
-
-替换变量后，发出去的内容就是：
+比如群里出现：
 
 ```text
-有新的差评需要处理
-
-客服：图小静
-店铺：图拉斯旗舰店
-评分：5
-请尽快跟进。
+【告警提醒】
+告警时间：2026-05-20 19:46:26
+买家最新订单：
+客服账号：静静
+查看告警聊天详情：https://example.com/alert-detail?shortCode=example
 ```
+
+客服收到的私聊内容也是这一整段原文。
 
 ## 6. 多维表格怎么设计
 
@@ -240,7 +221,7 @@ Feishu message poll
 
 | 字段名 | 类型 | 说明 |
 |---|---|---|
-| 客服名称 | 文本 | 必须和消息里冒号后的客服名完全一致 |
+| 客服名称 | 文本 | 必须和告警消息里 `客服账号：` 后面的名字完全一致 |
 | 接收人 | 人员 | 选择飞书人员，不用手填 open_id |
 | 是否启用 | 复选框、单选或文本 | 为空默认启用 |
 
@@ -248,8 +229,8 @@ Feishu message poll
 
 | 客服名称 | 接收人 | 是否启用 |
 |---|---|---|
-| 图小静 | 张三 | 是 |
-| 图小鹏 | 李四 | 是 |
+| 静静 | 张三 | 是 |
+| 小鹏 | 李四 | 是 |
 
 如果一个客服名需要发给多个人，可以在 `接收人` 字段里选择多个人。
 
@@ -303,7 +284,6 @@ SOURCE_APP_ID=cli_xxxxxxxxxxxxx
 POLL_INTERVAL_MS=5000
 POLL_PAGE_SIZE=20
 RULES_FILE=rules.json
-MESSAGE_TEMPLATE_FILE=message-template.json
 PROCESS_EXISTING_MESSAGES=false
 
 RULES_BASE_APP_TOKEN=appxxxxxxxxxxxxx
@@ -331,7 +311,6 @@ RULES_SYNC_INTERVAL_MS=60000
 | `POLL_INTERVAL_MS` | `5000` | 每 5 秒读取一次群消息 |
 | `RULES_SYNC_INTERVAL_MS` | `60000` | 每 60 秒同步一次规则 |
 | `RULES_FILE` | `rules.json` | 规则缓存文件 |
-| `MESSAGE_TEMPLATE_FILE` | `message-template.json` | 话术模板文件 |
 
 ### 8.3 `RULES_BASE_VIEW_ID` 可以先留空
 
@@ -361,7 +340,7 @@ RULES_BASE_VIEW_ID=
 | `.env.example` | 配置模板，可以参考 |
 | `rules.json` | 自动生成的客服分发规则，可能包含人员 open_id，不提交公开仓库 |
 | `rules.example.json` | 公开仓库里的规则示例 |
-| `message-template.json` | 发送给客服的私聊话术模板 |
+| `message-template.json` | 历史保留文件；当前程序固定原话转发，不再读取它 |
 | `SECURITY.md` | 敏感信息发布说明 |
 | `package.json` | Node.js 项目配置和命令 |
 | `package-lock.json` | 依赖版本锁定文件 |
@@ -389,12 +368,12 @@ RULES_BASE_VIEW_ID=
 ```json
 {
   "customer_service_map": {
-    "图小静": {
+    "静静": {
       "name": "张三",
       "receive_id_type": "open_id",
       "receive_id": "ou_xxxxx"
     },
-    "图小鹏": {
+    "小鹏": {
       "name": "李四",
       "receive_id_type": "open_id",
       "receive_id": "ou_yyyyy"
@@ -409,75 +388,18 @@ RULES_BASE_VIEW_ID=
 客服名称 -> 飞书接收人
 ```
 
-## 11. `message-template.json` 怎么改
+## 11. 为什么现在不用 `message-template.json`
 
-这个文件用来控制“最终发给客服的私聊话术”。
+当前需求是“原话转发给对应客服”，所以程序不再读取 `message-template.json`。
 
-你主要改 `lines`：
+这样有两个好处：
 
-```json
-{
-  "lines": [
-    "有新的差评需要处理",
-    "",
-    "客服：{{service_name}}",
-    "店铺：{{store_name}}",
-    "评价时间：{{review_time}}",
-    "评分：{{rating}}",
-    "请尽快跟进。"
-  ]
-}
-```
-
-每个字符串就是一行。
-
-空行写：
-
-```json
-""
-```
-
-常用变量：
-
-| 变量 | 含义 |
+| 好处 | 说明 |
 |---|---|
-| `{{service_name}}` | 客服名 |
-| `{{store_name}}` | 店铺名或冒号前内容 |
-| `{{service_line}}` | 店铺和客服整行 |
-| `{{review_type}}` | 第一行评价类型 |
-| `{{review_time}}` | 评价时间 |
-| `{{rating}}` | 评分 |
-| `{{review_reason}}` | 评价原因 |
-| `{{source_text}}` | 来源整行 |
-| `{{source_url}}` | 来源链接 |
-| `{{message_text}}` | 完整原始消息 |
-| `{{message_id}}` | 飞书消息 ID |
-| `{{create_datetime}}` | 飞书消息创建时间 |
+| 不会改丢信息 | 告警时间、订单字段、详情链接都会完整保留 |
+| 维护更简单 | 日常只维护多维表格里的客服对应关系 |
 
-JSON 格式必须正确：
-
-```json
-{
-  "lines": [
-    "第一行",
-    "第二行",
-    "最后一行没有逗号"
-  ]
-}
-```
-
-常见错误：
-
-```json
-{
-  "lines": [
-    "第一行"
-    "第二行"
-  ]
-}
-```
-
-上面是错的，因为 `"第一行"` 后面少了逗号。
+项目里还保留了 `message-template.json`，只是为了兼容旧部署包和旧文档截图；正式运行不依赖它。
 
 ## 12. Windows 第一次部署
 
@@ -505,7 +427,7 @@ npm -v
 把整个项目文件夹复制到 Windows，例如：
 
 ```text
-C:\Users\LH\Desktop\webhook-webhook-webhook
+C:\feishu-alert-forwarder
 ```
 
 不要只复制 `src`。
@@ -518,7 +440,6 @@ package-lock.json
 .env.example
 src
 rules.example.json
-message-template.json
 windows-start-all.bat
 windows-start-sync-rules.bat
 windows-start-poll.bat
@@ -529,7 +450,7 @@ windows-start-poll.bat
 进入项目目录：
 
 ```bat
-cd /d C:\Users\LH\Desktop\webhook-webhook-webhook
+cd /d C:\feishu-alert-forwarder
 ```
 
 安装依赖：
@@ -568,8 +489,7 @@ npm install
   "target_chat_id": "oc_xxxxx",
   "source_app_id": "cli_xxxxx",
   "poll_interval_ms": 5000,
-  "rules_file": "rules.json",
-  "message_template_file": "message-template.json"
+  "rules_file": "rules.json"
 }
 ```
 
@@ -607,15 +527,11 @@ TRUE
 
 为空也视为启用。
 
-### 14.4 修改发送话术
+### 14.4 发送内容怎么改
 
-改：
+当前版本固定原话转发，不需要改模板。
 
-```text
-message-template.json
-```
-
-保存后不需要重启，下一条新消息会使用新模板。
+如果以后又想追加固定话术，建议先改代码和测试，而不是直接改 `message-template.json`，避免生产环境里“以为改了但没生效”。
 
 ## 15. 常见问题
 
@@ -701,14 +617,11 @@ PROCESS_EXISTING_MESSAGES=false
 
 表示首次启动不处理历史消息，只处理之后出现的新消息。
 
-### 15.6 修改模板后没变化
+### 15.6 修改 `message-template.json` 后没变化
 
-检查：
+这是正常现象。
 
-1. 改的是不是运行目录里的 `message-template.json`。
-2. JSON 有没有格式错误。
-3. 是否是在新消息上测试，旧消息不会重新发送。
-4. `Feishu message poll` 窗口是否还开着。
+当前版本固定原话转发，已经不读取 `message-template.json`。如果要改变发送内容，需要改 `src/message-routing.js` 里的 `buildForwardText`，并同步补测试。
 
 ## 16. 技术上每一步调用了什么飞书能力
 
@@ -790,9 +703,9 @@ npm run poll
 
 1. 群自定义机器人把外部系统消息丢到群里。
 2. 这个项目每 5 秒看一眼群里有没有新消息。
-3. 看到新差评后，从消息里找客服名字。
+3. 看到新告警后，从消息里找客服名字。
 4. 再去自己的小本本 `rules.json` 里查这个客服该通知谁。
-5. 话术怎么说，看 `message-template.json`。
+5. 私聊内容就是群里机器人发出的原文。
 6. 最后用自建应用机器人私聊发给对应客服。
 
 日常你主要维护两个地方：
@@ -800,6 +713,6 @@ npm run poll
 | 你想做什么 | 改哪里 |
 |---|---|
 | 新增或修改客服对应关系 | 飞书多维表格 |
-| 修改私聊发送话术 | `message-template.json` |
+| 修改私聊发送内容 | 改 `src/message-routing.js` 并补测试 |
 
 其他代码文件平时不用动。

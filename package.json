@@ -6,7 +6,8 @@
   "scripts": {
     "start": "npm run poll",
     "poll": "node src/poll-and-forward.js",
-    "sync-rules": "node src/sync-rules-from-base.js"
+    "sync-rules": "node src/sync-rules-from-base.js",
+    "test": "node --test"
   },
   "dependencies": {
     "@larksuiteoapi/node-sdk": "^1.24.0"

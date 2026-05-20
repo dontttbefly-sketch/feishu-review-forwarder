@@ -22,7 +22,7 @@ npm -v
 把整个文件夹复制到 Windows 电脑，例如：
 
 ```text
-C:\feishu-review-forwarder
+C:\feishu-alert-forwarder
 ```
 
 不要只复制 `src`，要复制整个文件夹，包括：
@@ -33,7 +33,6 @@ package-lock.json
 .env.example
 src
 rules.example.json
-message-template.json
 windows-start-all.bat
 windows-start-sync-rules.bat
 windows-start-poll.bat
@@ -44,7 +43,7 @@ windows-start-poll.bat
 在项目文件夹里打开 CMD：
 
 ```bat
-cd /d C:\feishu-review-forwarder
+cd /d C:\feishu-alert-forwarder
 npm install
 ```
 
@@ -71,7 +70,7 @@ RULES_BASE_VIEW_ID
 ```
 
 不需要填写你自己的 `open_id`。客服接收人由多维表格里的人员字段决定。
-如果要修改发送给客服的私聊话术，直接改 `message-template.json`。
+现在发送给客服的是群里机器人消息原文，不需要单独维护私聊话术模板。
 `rules.json` 不需要手动准备，`sync-rules` 成功后会自动生成。
 
 ## 5. 启动
