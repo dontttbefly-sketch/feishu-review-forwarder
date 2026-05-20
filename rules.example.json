@@ -1,0 +1,9 @@
+{
+  "customer_service_map": {
+    "示例客服": {
+      "name": "示例接收人",
+      "receive_id_type": "open_id",
+      "receive_id": "ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  }
+}

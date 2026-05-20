@@ -1,0 +1,14 @@
+{
+  "name": "feishu-webhook-message-probe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npm run poll",
+    "poll": "node src/poll-and-forward.js",
+    "sync-rules": "node src/sync-rules-from-base.js"
+  },
+  "dependencies": {
+    "@larksuiteoapi/node-sdk": "^1.24.0"
+  }
+}

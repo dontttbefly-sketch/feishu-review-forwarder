@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+.state/
+rules.json
+members.json
+.DS_Store
+Thumbs.db
