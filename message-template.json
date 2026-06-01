@@ -1,33 +1,6 @@
 {
-  "_说明": "只修改 lines 里的文字即可。{{变量名}} 会被程序自动替换，未知变量会原样保留。",
+  "_说明": "当前程序已按原话转发，不再读取这个文件；保留它只是为了兼容旧部署包。",
   "lines": [
-    "收到差评消息",
-    "",
-    "客服：{{service_name}}",
-    "店铺：{{store_name}}",
-    "评价类型：{{review_type}}",
-    "评价时间：{{review_time}}",
-    "评分：{{rating}}",
-    "原因：{{review_reason}}",
-    "来源：{{source_url}}",
-    "",
-    "原始消息：",
     "{{message_text}}"
-  ],
-  "_可用变量": {
-    "service_name": "客服名称，例如：图小静",
-    "store_name": "冒号前面的店铺/来源名称，例如：图拉斯旗舰店",
-    "service_line": "包含店铺和客服的整行，例如：图拉斯旗舰店:图小静",
-    "review_type": "原始消息第一行，例如：差评",
-    "review_time": "原始消息里的评价时间，例如：2026-05-19 22:48:11",
-    "rating": "评分数字，例如：5",
-    "review_reason": "评分下一行的文字，例如：消费者自主评价",
-    "source_text": "包含消息来源的整行文字",
-    "source_url": "原始消息里识别到的第一个链接",
-    "message_text": "完整原始消息",
-    "raw_text": "完整原始消息，和 message_text 相同",
-    "message_id": "飞书消息 ID",
-    "create_time": "飞书消息创建时间戳",
-    "create_datetime": "飞书消息创建时间，格式化后"
-  }
+  ]
 }

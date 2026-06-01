@@ -1,8 +1,14 @@
 import "./load-env.js";
 import fs from "node:fs";
-import crypto from "node:crypto";
 import path from "node:path";
 import * as lark from "@larksuiteoapi/node-sdk";
+import {
+  defaultSendRecordsFile,
+  ensureSendRecordsFile,
+  maskIdentifier,
+} from "./send-records.js";
+import { processCustomBotMessage } from "./forwarding.js";
+import { getAdminReceiverFromEnv } from "./admin-notifications.js";
 
 const requiredEnv = [
   "FEISHU_APP_ID",
@@ -26,9 +32,10 @@ const sourceAppId = process.env.SOURCE_APP_ID;
 const pollIntervalMs = Number(process.env.POLL_INTERVAL_MS || 5000);
 const pollPageSize = Number(process.env.POLL_PAGE_SIZE || 20);
 const rulesFile = process.env.RULES_FILE || "rules.json";
-const messageTemplateFile = process.env.MESSAGE_TEMPLATE_FILE || "message-template.json";
+const sendRecordsFile = process.env.SEND_RECORDS_FILE || defaultSendRecordsFile;
 const stateFile = path.join(".state", "poll-state.json");
 const processExistingMessages = process.env.PROCESS_EXISTING_MESSAGES === "true";
+const adminNotifyEnabled = String(process.env.ADMIN_NOTIFY_ENABLED || "true").toLowerCase() !== "false";
 
 const client = new lark.Client({
   appId,
@@ -55,178 +62,53 @@ function saveJson(file, value) {
   fs.writeFileSync(file, JSON.stringify(value, null, 2));
 }
 
-function contentToText(message) {
-  const raw = message.body?.content || "";
-
-  try {
-    const parsed = JSON.parse(raw);
-
-    if (typeof parsed.text === "string") return parsed.text;
-
-    const parts = [];
-    if (parsed.title) parts.push(parsed.title);
-
-    for (const line of parsed.content || []) {
-      const lineText = [];
-      for (const item of line || []) {
-        if (item.tag === "text" && item.text) lineText.push(item.text);
-        if (item.tag === "a") lineText.push([item.text, item.href].filter(Boolean).join(" "));
-      }
-      if (lineText.length) parts.push(lineText.join(""));
-    }
-
-    return parts.join("\n").trim();
-  } catch {
-    return raw;
-  }
-}
-
-function toLines(text) {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-}
-
-function extractServiceInfo(text) {
-  for (const line of toLines(text)) {
-    const match = line.match(/^(.+?)[:：](.+)$/);
-    if (match) {
-      return {
-        service_line: line,
-        store_name: match[1].trim(),
-        service_name: match[2].trim(),
-      };
-    }
+function logAdminNotificationStatus(adminReceiver) {
+  if (!adminNotifyEnabled) {
+    console.log(
+      JSON.stringify(
+        {
+          event: "admin_notification_unavailable",
+          admin_notify_enabled: false,
+          admin_notify_source: "env_open_id",
+          reason: "disabled",
+        },
+        null,
+        2,
+      ),
+    );
+    return;
   }
 
-  return {
-    service_line: "",
-    store_name: "",
-    service_name: "",
-  };
-}
-
-function formatTimestamp(value) {
-  const timestamp = Number(value);
-  if (!Number.isFinite(timestamp)) return String(value || "");
-
-  const date = new Date(timestamp > 1e12 ? timestamp : timestamp * 1000);
-  const pad = (number) => String(number).padStart(2, "0");
-
-  return [
-    date.getFullYear(),
-    pad(date.getMonth() + 1),
-    pad(date.getDate()),
-  ].join("-") + " " + [
-    pad(date.getHours()),
-    pad(date.getMinutes()),
-    pad(date.getSeconds()),
-  ].join(":");
-}
-
-function extractMessageVariables(message, text) {
-  const lines = toLines(text);
-  const serviceInfo = extractServiceInfo(text);
-  const reviewTimeIndex = lines.findIndex((line) => /\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(line));
-  const ratingIndex = lines.findIndex((line, index) => {
-    if (reviewTimeIndex !== -1 && index <= reviewTimeIndex) return false;
-    return /^\d+(\.\d+)?$/.test(line);
-  });
-  const sourceLine = lines.find((line) => line.includes("消息来自") || /https?:\/\//.test(line)) || "";
-  const sourceUrl = text.match(/https?:\/\/\S+/)?.[0] || "";
-
-  return {
-    message_text: text,
-    raw_text: text,
-    message_id: message.message_id || "",
-    create_time: String(message.create_time || ""),
-    create_datetime: formatTimestamp(message.create_time),
-    review_type: lines[0] || "",
-    service_line: serviceInfo.service_line,
-    store_name: serviceInfo.store_name,
-    service_name: serviceInfo.service_name,
-    review_time: reviewTimeIndex === -1 ? "" : lines[reviewTimeIndex],
-    rating: ratingIndex === -1 ? "" : lines[ratingIndex],
-    review_reason: ratingIndex === -1 ? "" : lines[ratingIndex + 1] || "",
-    source_text: sourceLine,
-    source_url: sourceUrl,
-  };
-}
-
-function loadMessageTemplate() {
-  const fallback = {
-    lines: [
-      "收到差评消息",
-      "",
-      "{{message_text}}",
-    ],
-  };
-
-  try {
-    return JSON.parse(fs.readFileSync(messageTemplateFile, "utf8"));
-  } catch (error) {
-    console.error(`message template load failed: ${error.message}; using default template`);
-    return fallback;
-  }
-}
-
-function renderTemplate(template, variables) {
-  const content = Array.isArray(template?.lines)
-    ? template.lines.join("\n")
-    : typeof template?.text === "string"
-      ? template.text
-      : "收到差评消息\n\n{{message_text}}";
-
-  return content.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key) => {
-    if (!Object.hasOwn(variables, key)) return match;
-    return variables[key] ?? "";
-  });
-}
-
-function buildForwardText(template, variables) {
-  return renderTemplate(template, variables);
-}
-
-function buildUuid(messageId, receiveId) {
-  return crypto
-    .createHash("sha256")
-    .update(`${messageId}:${receiveId}`)
-    .digest("hex")
-    .slice(0, 32);
-}
-
-function extractServiceName(text) {
-  return extractServiceInfo(text).service_name;
-}
-
-function getReceivers(rules, text) {
-  const serviceName = extractServiceName(text);
-  const receiver = rules.customer_service_map?.[serviceName];
-
-  if (receiver) {
-    return Array.isArray(receiver) ? receiver : [receiver];
+  if (!adminReceiver) {
+    console.log(
+      JSON.stringify(
+        {
+          event: "admin_notification_unavailable",
+          admin_notify_enabled: true,
+          admin_notify_source: "env_open_id",
+          reason: "admin_receiver_not_found",
+        },
+        null,
+        2,
+      ),
+    );
+    return;
   }
 
-  return [];
-}
-
-async function sendText(receiveIdType, receiveId, text, uuidSeed) {
-  await client.im.v1.message.create({
-    params: {
-      receive_id_type: receiveIdType,
-    },
-    data: {
-      receive_id: receiveId,
-      msg_type: "text",
-      content: JSON.stringify({ text }),
-      uuid: buildUuid(uuidSeed, receiveId),
-    },
-  });
-}
-
-async function sendToReceiver(receiver, text, messageId) {
-  await sendText(receiver.receive_id_type, receiver.receive_id, text, messageId);
+  console.log(
+    JSON.stringify(
+      {
+        event: "admin_notification_ready",
+        admin_notify_enabled: true,
+        admin_notify_source: "env_open_id",
+        admin_name: adminReceiver.name || "",
+        admin_receive_id_type: adminReceiver.receive_id_type,
+        admin_receive_id_masked: maskIdentifier(adminReceiver.receive_id),
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 async function listRecentMessages() {
@@ -248,7 +130,6 @@ async function listRecentMessages() {
 
 async function pollOnce() {
   const rules = loadJson(rulesFile, { customer_service_map: {} });
-  const messageTemplate = loadMessageTemplate();
   const state = loadJson(stateFile, {
     processed_message_ids: [],
   });
@@ -280,27 +161,18 @@ async function pollOnce() {
   }
 
   for (const message of customBotCandidates) {
-    const text = contentToText(message);
-    const variables = extractMessageVariables(message, text);
-    const receivers = getReceivers(rules, text);
+    const result = await processCustomBotMessage({
+      message,
+      rules,
+      client,
+      sendRecordsFile,
+      log: console,
+      adminNotifyEnabled,
+      adminReceiver,
+    });
 
-    console.log(
-      JSON.stringify(
-        {
-          event: "custom_bot_message_found",
-          message_id: message.message_id,
-          create_time: message.create_time,
-          service_name: variables.service_name || "(not found)",
-          receiver_count: receivers.length,
-          content_preview: text.slice(0, 160),
-        },
-        null,
-        2,
-      ),
-    );
-
-    for (const receiver of receivers) {
-      await sendToReceiver(receiver, buildForwardText(messageTemplate, variables), message.message_id);
+    if (result.has_send_api_failed) {
+      throw new Error(`message forwarding failed for ${message.message_id}`);
     }
 
     processed.add(message.message_id);
@@ -311,22 +183,44 @@ async function pollOnce() {
 }
 
 console.log("Starting Feishu polling forwarder...");
+const sendRecordsStatus = ensureSendRecordsFile(sendRecordsFile);
+const adminReceiver = adminNotifyEnabled
+  ? getAdminReceiverFromEnv(process.env)
+  : null;
 console.log(
   JSON.stringify(
     {
-      domain,
-      target_chat_id: targetChatId,
-      source_app_id: sourceAppId,
-      poll_interval_ms: pollIntervalMs,
-      poll_page_size: pollPageSize,
-      rules_file: rulesFile,
-      message_template_file: messageTemplateFile,
-      process_existing_messages: processExistingMessages,
+      event: "send_records_ready",
+      cwd: process.cwd(),
+      send_records_file: sendRecordsFile,
+      send_records_absolute_path: sendRecordsStatus.absolute_path,
+      send_records_exists: sendRecordsStatus.exists,
+      send_records_size: sendRecordsStatus.size,
+      send_records_mtime: sendRecordsStatus.mtime,
     },
     null,
     2,
   ),
 );
+console.log(
+  JSON.stringify(
+    {
+      domain,
+      target_chat_id: maskIdentifier(targetChatId),
+      source_app_id: maskIdentifier(sourceAppId),
+      poll_interval_ms: pollIntervalMs,
+      poll_page_size: pollPageSize,
+      rules_file: rulesFile,
+      send_records_file: sendRecordsFile,
+      process_existing_messages: processExistingMessages,
+      admin_notify_enabled: adminNotifyEnabled,
+      admin_notify_source: "env_open_id",
+    },
+    null,
+    2,
+  ),
+);
+logAdminNotificationStatus(adminReceiver);
 
 await pollOnce();
 

@@ -39,6 +39,13 @@ function normalizeDomain(value) {
   return `https://${value}`;
 }
 
+function maskIdentifier(value) {
+  const text = String(value || "");
+  if (!text) return "";
+  if (text.length <= 8) return `${text.slice(0, 2)}...${text.slice(-2)}`;
+  return `${text.slice(0, 4)}...${text.slice(-4)}`;
+}
+
 function isEnabled(value) {
   if (value === undefined || value === null || value === "") return true;
   if (typeof value === "boolean") return value;
@@ -157,9 +164,9 @@ console.log("Starting Base -> rules.json sync...");
 console.log(
   JSON.stringify(
     {
-      app_token: appToken,
-      table_id: tableId,
-      view_id: viewId || "(not set)",
+      app_token: maskIdentifier(appToken),
+      table_id: maskIdentifier(tableId),
+      view_id: viewId ? maskIdentifier(viewId) : "(not set)",
       rules_file: rulesFile,
       sync_interval_ms: syncIntervalMs,
       field_names: fieldNames,

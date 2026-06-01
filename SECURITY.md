@@ -22,3 +22,5 @@ message-template.json
 如果 `FEISHU_APP_SECRET` 已经泄露，请立即到飞书开放平台重置应用密钥。
 
 如果 `rules.json` 已经泄露，里面可能包含人员 `open_id`，建议删除公开记录并重新生成规则文件。
+
+`.state/send-records.jsonl` 会记录发送给哪个用户、是否成功、错误原因和消息摘要，可能包含人员 `open_id` 和业务信息，也不要公开发布。
